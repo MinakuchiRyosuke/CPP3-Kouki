@@ -5,14 +5,6 @@ cbuffer CBParam : register(b0)
 };
 
 // ----------------------------------------------------------
-// リムライト設定
-// ----------------------------------------------------------
-static const half3 RIM_COLOR = half3(1.0, 1.0, 1.0); // リムの色
-static const half  RIM_STRENGTH = 0.8;  // リムの強さ
-static const half  RIM_THRESHOLD = 0.6;  // 輪郭とみなす境目（大きいほどリムが細い）
-static const half  RIM_SOFTNESS = 0.03; // 境目のぼかし幅（小さいほどくっきり）
-
-// ----------------------------------------------------------
 // 頂点
 // ----------------------------------------------------------
 // カメラ定数バッファ
@@ -62,8 +54,6 @@ PSInput VS(VSInput vin)
     p = mul(projection, p); // プロジェクション変換
     Out.posH = p;
 
-    // 均等スケール前提。非均等スケールを正しく扱うには
-    // world の逆転置行列を C++ 側から渡し、それで変換する必要がある
     float3x3 world3x3 = (float3x3)world;
     Out.nrmW = (half3)mul(world3x3, vin.nrm);
 
@@ -120,17 +110,15 @@ half4 PS(PSInput In) : SV_Target0
 half3 N = normalize(In.nrmW);
 half3 V = (half3)normalize(cameraPosW - In.posW);
 
-half3 diffAccum = (half3)ambientColor.rgb;
+half3 diffAccum = (half3)ambientColor.rgb; 
 half3 spec = 0;
-half3 rimL = 0;
+half3 RimL = 0;
 half3 L, H;
 half NdotL, atten;
 uint i;
 
 // ---- ディレクショナルライト ----
-// ループで L が上書きされるので、平行光の向きは別に残しておく（リムで使う）
-half3 dirL = (half3)normalize(-directionW);
-L = dirL;
+L = (half3)normalize(-directionW);
 H = normalize(L + V);
 diffAccum += (half3)directionalColor.rgb * saturate(dot(N, L));
 spec += (half3)directionalColor.rgb * pow(saturate(dot(N, H)), 100);
@@ -151,28 +139,18 @@ for (i = 0; i < pointLightCount; ++i)
 
     // スペキュラ（減衰も掛ける）
     H = normalize(L + V);
-    spec += (half3)pointLights[i].color.rgb * atten * pow(saturate(dot(N, H)), 100);
-}
+    spec += (half3)pointLights[i].color.rgb * atten * pow(saturate(dot(N, H)), 100);}
 
-// 全ライトを足し終えてからトゥーン化
 diffAccum = smoothstep(0.4, 0.6, diffAccum) * 0.7 + 0.3;
 
-// ---- リムライト ----
-// 1. 輪郭らしさ：正面で 0、輪郭で 1
-half rim = 1 - saturate(dot(N, V));
-
-// 2. トゥーン化：境目を smoothstep でくっきり切る
-rim = smoothstep(RIM_THRESHOLD - RIM_SOFTNESS, RIM_THRESHOLD + RIM_SOFTNESS, rim);
-
-// 3. 平行光が当たっている側だけ光らせる
-half rimMask = smoothstep(0.0, 0.2, dot(N, dirL));
-
-// 4. 色と強さを掛ける
-rimL = RIM_COLOR * (half3)directionalColor.rgb * rim * rimMask * RIM_STRENGTH;
+// リムライト
+RimL += (half3)directionalColor.rgb * pow(1 - saturate(dot(N, V)), 5);
 
 // ---- カラー合成 ----
 half4 color = half4(diffAccum, 1) * albedo * (half4)baseColor;
-color.rgb += spec * (half3)baseColor.rgb + rimL;
+color.rgb += spec * (half3)baseColor.rgb + RimL;
+
+
 
 // 最終カラーを出力
 return color;
